@@ -164,6 +164,19 @@ class CardData:
     race: int
     attribute: int
     strings: tuple[str, ...]
+    alias: int = 0
+    setcode: int = 0
+
+    def is_setcode(self, target: int) -> bool:
+        settype = target & 0xFFF
+        setsubtype = target & 0xF000
+        val = self.setcode
+        for _ in range(4):
+            sc = val & 0xFFFF
+            if sc and (sc & 0xFFF) == settype and (sc & setsubtype) == setsubtype:
+                return True
+            val >>= 16
+        return False
 
     @property
     def is_monster(self) -> bool:
@@ -307,6 +320,7 @@ class CardDB:
             row = conn.execute(
                 """
                 SELECT d.id, t.name, t.desc, d.type, d.atk, d.def, d.level, d.race, d.attribute,
+                       d.alias, d.setcode,
                        t.str1, t.str2, t.str3, t.str4, t.str5, t.str6, t.str7, t.str8,
                        t.str9, t.str10, t.str11, t.str12, t.str13, t.str14, t.str15, t.str16
                 FROM datas d
@@ -343,7 +357,9 @@ class CardDB:
             rscale=(raw_level >> 16) & 0xFF,
             race=int(row[7]),
             attribute=int(row[8]),
-            strings=tuple((s or "").replace("\r\n", "\n").strip() for s in row[9:25]),
+            alias=int(row[9] or 0),
+            setcode=int(row[10] or 0),
+            strings=tuple((s or "").replace("\r\n", "\n").strip() for s in row[11:27]),
         )
         self._cache[code] = card
         if card.name:

@@ -65,6 +65,64 @@ PHASE_NAMES = {
 
 DECISION_MESSAGES = set(range(10, 27)) | {132, 140, 141, 142, 143}
 
+# Declare-card filter opcodes (ocgcore/common.h)
+OPCODE_ADD = 0x40000000
+OPCODE_SUB = 0x40000001
+OPCODE_MUL = 0x40000002
+OPCODE_DIV = 0x40000003
+OPCODE_AND = 0x40000004
+OPCODE_OR = 0x40000005
+OPCODE_NEG = 0x40000006
+OPCODE_NOT = 0x40000007
+OPCODE_ISCODE = 0x40000100
+OPCODE_ISSETCARD = 0x40000101
+OPCODE_ISTYPE = 0x40000102
+OPCODE_ISRACE = 0x40000103
+OPCODE_ISATTRIBUTE = 0x40000104
+
+
+def is_declarable(card, opcodes) -> bool:
+    """Evaluate ocgcore's MSG_ANNOUNCE_CARD reverse-Polish filter stack on a CardData."""
+    if card is None or card.alias or (card.type & 0x4000):  # alias or TYPE_TOKEN
+        return False
+    stack: list[int] = []
+    for op in opcodes:
+        if op == OPCODE_ADD and len(stack) >= 2:
+            rhs, lhs = stack.pop(), stack.pop()
+            stack.append(lhs + rhs)
+        elif op == OPCODE_SUB and len(stack) >= 2:
+            rhs, lhs = stack.pop(), stack.pop()
+            stack.append(lhs - rhs)
+        elif op == OPCODE_MUL and len(stack) >= 2:
+            rhs, lhs = stack.pop(), stack.pop()
+            stack.append(lhs * rhs)
+        elif op == OPCODE_DIV and len(stack) >= 2:
+            rhs, lhs = stack.pop(), stack.pop()
+            stack.append(int(lhs / rhs) if rhs != 0 else 0)
+        elif op == OPCODE_AND and len(stack) >= 2:
+            rhs, lhs = stack.pop(), stack.pop()
+            stack.append(int(bool(lhs and rhs)))
+        elif op == OPCODE_OR and len(stack) >= 2:
+            rhs, lhs = stack.pop(), stack.pop()
+            stack.append(int(bool(lhs or rhs)))
+        elif op == OPCODE_NEG and stack:
+            stack.append(-stack.pop())
+        elif op == OPCODE_NOT and stack:
+            stack.append(int(not stack.pop()))
+        elif op == OPCODE_ISCODE and stack:
+            stack.append(int(card.code == stack.pop()))
+        elif op == OPCODE_ISSETCARD and stack:
+            stack.append(int(card.is_setcode(stack.pop())))
+        elif op == OPCODE_ISTYPE and stack:
+            stack.append(card.type & stack.pop())
+        elif op == OPCODE_ISRACE and stack:
+            stack.append(card.race & stack.pop())
+        elif op == OPCODE_ISATTRIBUTE and stack:
+            stack.append(card.attribute & stack.pop())
+        else:
+            stack.append(op)
+    return len(stack) == 1 and stack[0] != 0
+
 
 class Reader:
     def __init__(self, data):
@@ -182,6 +240,7 @@ def decode_prompt(data, decision_id):
         132: 'rock_paper_scissors',
         140: 'announce_race',
         141: 'announce_attribute',
+        142: 'announce_card',
         143: 'announce_number',
     }.get(msg, 'unknown')
 
@@ -320,6 +379,10 @@ def decode_prompt(data, decision_id):
                 mask |= request['options'][index][key]
             return struct.pack('<I', mask)
         encoder = encode_bits
+    elif msg == 142:
+        opcodes = [r.read('I') for _ in range(r.read('B'))]
+        request.update(type='announce_card', opcodes=opcodes, cancelable=False)
+        encoder = lambda response: struct.pack('<I', response['code'])
     elif msg == 143:
         for index in range(r.read('B')):
             option(index, number=r.read('I'))
@@ -327,7 +390,7 @@ def decode_prompt(data, decision_id):
         raise DecisionError(f'unsupported game decision message {msg}')
     if r.offset != len(data):
         raise DecisionError(f'unconsumed bytes in decision {msg}: {len(data) - r.offset}')
-    if msg not in (15, 18, 20, 22, 23, 24, 25, 140, 141):
+    if msg not in (15, 18, 20, 22, 23, 24, 25, 140, 141, 142):
         encoder = lambda response: responses[response['option_id']]
     def checked_encoder(response):
         validate_response(request, response)
@@ -346,6 +409,13 @@ def validate_response(request, response):
     if response.get('cancel') is True:
         if set(response) != {'decision_id', 'cancel'} or not request.get('cancelable'):
             raise DecisionError('cancel is not allowed')
+        return
+    if request['type'] == 'announce_card':
+        if set(response) != {'decision_id', 'code'}:
+            raise DecisionError('expected only decision_id and code')
+        code = response.get('code')
+        if type(code) is not int or code <= 0:
+            raise DecisionError('invalid announced card code')
         return
     if request['type'] == 'select_counter':
         if set(response) != {'decision_id', 'counts'}:
