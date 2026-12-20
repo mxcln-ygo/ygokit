@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.so
+.venv/
+build/
+dist/
+third_party/
