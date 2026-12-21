@@ -1,0 +1,26 @@
+diff --git a/Game/AI/Decks/ThunderDragonExecutor.cs b/Game/AI/Decks/ThunderDragonExecutor.cs
+index 0f3ffd3..bd312f1 100644
+--- a/Game/AI/Decks/ThunderDragonExecutor.cs
++++ b/Game/AI/Decks/ThunderDragonExecutor.cs
+@@ -492,7 +492,9 @@ namespace WindBot.Game.AI.Decks
+                          || (copy_cards[i].Id == CardId.ThunderDragonmatrix && HasInZoneNoActivate(CardId.ThunderDragonmatrix, CardLocation.MonsterZone)))
+                     {
+                         if (i <= 0) continue;
+-                        (copy_cards[i], copy_cards[0]) = (copy_cards[0], copy_cards[i]);
++                        ClientCard swapCard = copy_cards[i];
++                        copy_cards[i] = copy_cards[0];
++                        copy_cards[0] = swapCard;
+                     }
+                 }
+                 return Util.CheckSelectCount(copy_cards, cards, min, max);
+@@ -1286,7 +1288,9 @@ namespace WindBot.Game.AI.Decks
+                     {
+                         if (i > 0)
+                         {
+-                            (link_materials[i], link_materials[0]) = (link_materials[0], link_materials[i]);
++                            ClientCard swapCard = link_materials[i];
++                        link_materials[i] = link_materials[0];
++                        link_materials[0] = swapCard;
+                         }
+                         index = i;
+                         break;
